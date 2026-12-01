@@ -29,6 +29,22 @@ export function formatIssues(name, issues) {
     });
     return `❌ ${label}Invalid environment variables:\n${lines.join('\n')}`;
 }
+const UNSET_MESSAGE = 'not set';
+/**
+ * The issues with a plain `not set` for every variable that has no value. A schema's own message
+ * for a missing value reads `Invalid input: expected string, received undefined`, which hides the
+ * fix. Only the raw value can tell "missing" from "wrong", so the check reads `runtimeEnv`.
+ */
+function namingUnsetKeys(issues, runtimeEnv, emptyStringAsUndefined) {
+    return issues.map(issue => {
+        const key = pathOf(issue)[0];
+        if (typeof key !== 'string')
+            return issue;
+        const value = runtimeEnv[key];
+        const unset = value === undefined || (emptyStringAsUndefined && value === '');
+        return unset ? { ...issue, message: UNSET_MESSAGE } : issue;
+    });
+}
 /**
  * Thin, type-preserving wrapper over `@t3-oss/env-core`'s `createEnv`. Generic over the server,
  * client, shared and composed schemas so the parsed env keeps its exact inferred types — the wrapper
@@ -78,9 +94,13 @@ export function defineEnv(config) {
                 runtimeEnv[key] = source?.[key];
             }
         }
+        // Default ON: in containerized deploys an unset var is baked as "" (e.g. Docker `ENV X=${X}`
+        // with no build arg), not left absent. Treating "" as undefined lets `.default()`/`.optional()`
+        // apply as intended instead of failing format checks like `z.url()` on an empty string.
+        const emptyStringAsUndefined = config.options?.emptyStringAsUndefined ?? true;
         const onValidationError = config.options?.onValidationError ??
             ((issues) => {
-                const message = formatIssues(config.name, issues);
+                const message = formatIssues(config.name, namingUnsetKeys(issues, runtimeEnv, emptyStringAsUndefined));
                 console.error(message);
                 // A configuration fault at boot: a typed failure, so a catcher can match on the code.
                 throw new UnexpectedFailure(InvalidEnvironment({ report: message }));
@@ -109,10 +129,7 @@ export function defineEnv(config) {
             clientPrefix: config.clientPrefix ?? '',
             runtimeEnv,
             skipValidation,
-            // Default ON: in containerized deploys an unset var is baked as "" (e.g. Docker `ENV X=${X}`
-            // with no build arg), not left absent. Treating "" as undefined lets `.default()`/`.optional()`
-            // apply as intended instead of failing format checks like `z.url()` on an empty string.
-            emptyStringAsUndefined: config.options?.emptyStringAsUndefined ?? true,
+            emptyStringAsUndefined,
             onValidationError,
         };
         const env = createEnv(options);

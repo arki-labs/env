@@ -1,4 +1,4 @@
-Read-only mirror of `@arki/env` v0.2.0. Source and issues: arki-labs/arki. Docs: https://arki.dev/packages/env. Published 2026-10-31 with provenance https://www.npmjs.com/package/@arki/env/v/0.2.0#provenance.
+Read-only mirror of `@arki/env` v0.2.2. Source and issues: arki-labs/arki. Docs: https://arki.dev/packages/env. Published 2026-12-01 with provenance https://www.npmjs.com/package/@arki/env/v/0.2.2#provenance.
 
 # @arki/env
 
@@ -48,6 +48,16 @@ Leave out `runtimeEnv` in a server app. `defineEnv` then reads `globalThis.proce
 `@arki/env/core` and `@arki/env/presets` run on Node, Bun, Deno, browsers and React Native (Hermes). Nothing reads the environment at import. On an engine with no `process`, pass `runtimeEnv`. A browser cannot read server keys, so declare client keys (`clientPrefix`) for code that ships to it. The Dot adapter lives in `@arki/dot/env`. `bun run test:runtimes` runs a smoke test of the built package on each runtime. The Hermes leg needs `HERMES_BIN`.
 
 `@arki/env/node` (encrypted env files) runs on Node, Bun and Deno only. It reads files and starts provider CLIs.
+
+<!-- runtimes:start -->
+| Runtime | Result | Version tested | Date (UTC) |
+| --- | --- | --- | --- |
+| node | pass | v22.13.1 | 2026-11-05 |
+| bun | pass | 1.4.2 | 2026-11-05 |
+| deno | pass | 2.9.8 | 2026-11-05 |
+| browser | pass | Chromium 156.0.8078.4 | 2026-11-05 |
+| hermes | pass | V1 250829098.0.17 | 2026-11-05 |
+<!-- runtimes:end -->
 
 ## Public imports
 
@@ -232,6 +242,23 @@ Owned node loads/edits, filesystem reads/writes and provider reads emit default 
 - `options.skipValidation` overrides the variable in code.
 - Validation is synchronous. Validation is lazy, so a bad value shows at the first read, not at import.
 - With validation skipped, schemas do not run. Values are raw strings. `reveal` still works on them.
+
+## Observability
+
+Spans (OpenTelemetry API only; nothing is exported until the app configures an SDK). Only `@arki/env/node` makes them:
+
+| Span | When | Attributes |
+| --- | --- | --- |
+| `env.load` | each `loadEnvFiles()` | `failure.code` on a returned failure |
+| `env.init`, `env.set`, `env.encrypt_file`, `env.decrypt_file`, `env.rotate` | each env-file edit (`initEnvFile`, `setEnvFileValue`, `encryptEnvFile`, `decryptEnvFile`, `rotateEnvFiles`) | `failure.code` on a returned failure |
+| `env.file.read`, `env.file.write` | each env-file read or write | `failure.code` on a returned failure |
+| `env.reference.<provider>` | each secret-reference read through a provider CLI: `op`, `doppler`, `infisical` | `failure.code` on a returned failure |
+
+The status is error for a throw or a fault (`isFault`, status 500 or higher); a 4xx failure leaves it unset. Paths, references, key bytes, values and raw causes are never attributes.
+
+Metrics: `env.operation.duration` (histogram, ms; `env.operation`, `env.outcome` = `ok` or `failed`).
+
+Not instrumented: `createEnv`, schemas, presets and the local text and crypto transforms — pure computation with no I/O.
 
 ## Documentation
 
